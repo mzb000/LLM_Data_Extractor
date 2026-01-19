@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+    <div class="lg:col-span-3 bg-white p-6 rounded-xl shadow">
+        <h1 class="text-2xl font-bold mb-4">Upload Document</h1>
+        {% if auth_enabled %}
+        <p class="text-sm text-gray-500 mb-4">Authentication enabled.</p>
+        {% endif %}
+
+        <form id="upload-form" hx-post="/process" hx-target="#result-container" hx-indicator="#loading" enctype="multipart/form-data"
+            class="space-y-4">
+            <div>
+                <label class="block font-semibold mb-1">PDF, Excel, or CSV file</label>
+                <input type="file" name="file" required accept=".pdf,.xls,.xlsx,.csv"
+                    class="block w-full text-sm text-gray-900 border border-gray-300 rounded-lg cursor-pointer bg-gray-50 p-2">
+            </div>
+
+            <div>
+                <label class="block font-semibold mb-1">Model</label>
+                <select id="model-select" name="model" onchange="updateFormAction()"
+                    class="block w-full text-sm text-gray-900 border border-gray-300 rounded-lg bg-gray-50 p-2">
+                    <option value="default">Default (Local LLM)</option>
+                    <option value="qwen3-480b">Qwen3 480B Cloud (5x Self-Check)</option>
+                </select>
+            </div>
+
+            <div id="qwen-options" class="hidden space-y-3 p-3 bg-blue-50 rounded-lg border border-blue-200">
+                <div>
+                    <label class="block text-sm font-medium mb-1">Self-Check Iterations</label>
+                    <input type="number" name="iterations" value="5" min="1" max="10"
+                        class="block w-full text-sm border border-gray-300 rounded-lg p-2">
+                    <p class="text-xs text-gray-500 mt-1">Number of times the model will self-check for missed data</p>
+                </div>
+                <div class="flex items-center">
+                    <input type="checkbox" name="convert_pdf" id="convert_pdf" class="mr-2">
+                    <label for="convert_pdf" class="text-sm">Convert Excel/CSV to PDF before processing</label>
+                </div>
+            </div>
+
+            <button
+                class="w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-colors">
+                Process with LLM
+            </button>
+
+            <div id="loading" class="htmx-indicator py-4">
+                <div class="flex justify-center items-center">
+                    <svg class="animate-spin h-8 w-8 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none"
+                        viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                        </path>
+                    </svg>
+                    <span class="ml-2 text-blue-600 font-medium">Uploading...</span>
+                </div>
+            </div>
+        </form>
+
+        <!-- Progress display - OUTSIDE htmx-indicator so it stays visible -->
+        <div id="progress-container" class="hidden mt-4 bg-gray-100 rounded-lg p-4">
+            <div class="flex justify-center items-center mb-3">
+                <svg class="animate-spin h-6 w-6 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span class="ml-2 text-blue-600 font-medium">Processing with Qwen3...</span>
+            </div>
+            <div class="flex justify-between text-sm text-gray-600 mb-2">
+                <span id="progress-status">Starting...</span>
+                <span id="progress-percent">0%</span>
+            </div>
+            <div class="w-full bg-gray-300 rounded-full h-3 mb-2">
+                <div id="progress-bar" class="bg-blue-600 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+            <div id="progress-message" class="text-sm text-gray-500"></div>
+            <div id="page-results" class="mt-3 space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+        </div>
+
+        <div id="result-container" class="mt-6">
+            <!-- result_fragment.html will load here -->
+        </div>
+    </div>
+
+    <div class="bg-white p-6 rounded-xl shadow">
+        <h2 class="text-lg font-semibold mb-3">Recent Files</h2>
+        {% if uploads %}
+        <ul class="space-y-2 text-sm">
+            {% for u in uploads %}
+            <li
+                class="flex justify-between items-start border-b border-gray-100 pb-2 last:border-0 hover:bg-gray-50 p-2 rounded transition-colors">
+                <div class="flex-1 min-w-0 pr-2">
+                    <div class="font-medium truncate" title="{{ u.filename }}">{{ u.filename }}</div>
+                    <div class="text-gray-500 text-xs">{{ u.created_at }}</div>
+                    <div class="text-gray-400 text-xs">Model: {{ u.model_used }}</div>
+                </div>
+                <div class="flex space-x-3 shrink-0">
+                    <a href="/view/{{ u.id }}"
+                        class="text-blue-600 hover:text-blue-800 hover:underline text-xs font-medium">View</a>
+                    <a href="/download/{{ u.id }}"
+                        class="text-green-600 hover:text-green-800 hover:underline text-xs font-medium">Download</a>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-gray-500 text-sm italic text-center py-4">No uploads yet.</p>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+let eventSource = null;
+let currentJobId = null;
+
+function updateFormAction() {
+    const form = document.getElementById('upload-form');
+    const select = document.getElementById('model-select');
+    const qwenOptions = document.getElementById('qwen-options');
+    
+    if (select.value === 'qwen3-480b') {
+        form.setAttribute('hx-post', '/process-qwen-async');
+        qwenOptions.classList.remove('hidden');
+    } else {
+        form.setAttribute('hx-post', '/process');
+        qwenOptions.classList.add('hidden');
+    }
+    
+    htmx.process(form);
+}
+
+// Update progress display
+function updateProgress(data) {
+    const container = document.getElementById('progress-container');
+    const bar = document.getElementById('progress-bar');
+    const status = document.getElementById('progress-status');
+    const percent = document.getElementById('progress-percent');
+    const message = document.getElementById('progress-message');
+    
+    container.classList.remove('hidden');
+    bar.style.width = data.progress_percent + '%';
+    percent.textContent = data.progress_percent + '%';
+    message.textContent = data.message || '';
+    
+    if (data.current_page > 0) {
+        status.textContent = `Page ${data.current_page}/${data.total_pages} - Iter ${data.current_iteration}/${data.total_iterations}`;
+    } else {
+        status.textContent = data.status || 'Processing...';
+    }
+}
+
+// Connect to SSE for progress updates
+function connectProgress(jobId, jobData) {
+    if (eventSource) eventSource.close();
+    currentJobId = jobId;
+    
+    // Connect to SSE FIRST
+    eventSource = new EventSource('/progress/' + jobId);
+    eventSource.onmessage = function(event) {
+        const data = JSON.parse(event.data);
+        updateProgress(data);
+        
+        if (data.completed) {
+            eventSource.close();
+            window.location.href = '/view/' + jobId;
+        } else if (data.error) {
+            eventSource.close();
+            alert('Error: ' + data.error);
+            location.reload();
+        }
+    };
+    eventSource.onerror = function() {
+        console.error('SSE error');
+    };
+    
+    // Wait for SSE connection, THEN start processing
+    setTimeout(() => {
+        fetch('/process-qwen-execute/' + jobId, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(jobData)
+        });
+    }, 100);
+}
+
+// Prevent htmx swap for async endpoint - handle manually
+document.body.addEventListener('htmx:beforeSwap', function(evt) {
+    const url = evt.detail.pathInfo?.requestPath || evt.detail.xhr?.responseURL || '';
+    console.log('htmx:beforeSwap URL:', url, 'Response:', evt.detail.xhr?.responseText?.substring(0, 100));
+    
+    if (url.includes('/process-qwen-async')) {
+        evt.detail.shouldSwap = false;  // Don't render JSON to result-container
+        try {
+            const resp = JSON.parse(evt.detail.xhr.responseText);
+            console.log('Parsed async response:', resp);
+            if (resp.job_id) {
+                document.getElementById('result-container').innerHTML = '';
+                document.getElementById('progress-container').classList.remove('hidden');
+                document.getElementById('loading').style.display = 'block';
+                connectProgress(resp.job_id, resp);
+            }
+        } catch(e) {
+            console.error('Failed to parse response', e);
+        }
+    }
+});
+</script>
+{% endblock %}
