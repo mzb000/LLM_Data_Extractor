@@ -46,7 +46,7 @@ PG_CONFIG = {
     "port": 5432,
     "database": "llmdb",
     "user": "llm_user",
-    "password": "Matrix@2026"
+    "password": os.getenv("PG_PASSWORD", "")
 }
 
 
